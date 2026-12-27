@@ -9,3 +9,4 @@
 !web/*.css
 **/__pycache__/
 **/*.pyc
+!web/novalsis.png
