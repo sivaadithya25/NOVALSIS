@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!verify_evidence.py
+!backend/
+!backend/*.py
+!web/
+!web/*.js
+!web/*.html
+!web/*.css
+**/__pycache__/
+**/*.pyc

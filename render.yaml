@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: novalsis-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NOVALSIS_INVESTIGATOR_PASSWORD
+        generateValue: true
+      - key: NOVALSIS_REVIEWER_PASSWORD
+        generateValue: true
