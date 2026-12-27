@@ -18,7 +18,8 @@ def verify(bundle, trusted_key):
             except Exception:failures.append("Manifest signature does not match the trusted public key")
             if z.read("public-key.pem")!=trusted_key:failures.append("Bundle key differs from separately trusted key")
             expected=json.loads(m)["files"]
-            if not isinstance(expected,dict):return False,["Invalid manifest"]
+            if not isinstance(expected,dict) or not {"observation.json","page.html"}<=expected.keys():
+                return False,["Invalid manifest or missing required artifacts"]
             actual=set(names)-{"manifest.json","manifest.sig","public-key.pem"}
             for n in sorted(set(expected)-actual):failures.append("Missing file: "+n)
             for n in sorted(actual-set(expected)):failures.append("Unexpected file: "+n)

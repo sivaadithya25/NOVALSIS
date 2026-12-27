@@ -55,7 +55,7 @@ def home():return FileResponse(WEB/"index.html")
 @app.get("/api/health")
 def health():return {"status":"ok","mode":"local synthetic workspace"}
 class Login(BaseModel):
-    username:str;password:str
+    username:str=Field(max_length=64);password:str=Field(max_length=512)
 @app.post("/api/login")
 def login(body:Login):
     record=USER_ROLES.get(body.username)
@@ -69,11 +69,14 @@ def logout(request:Request):
 @app.get("/api/workspace")
 def workspace(user=Depends(identity)):
     cs=core.complaints();ss=core.scans()
-    return {"user":user,"complaints":cs,"scans":ss,"domains":core.domains(),"links":core.links(),"alerts":core.get_rows("SELECT * FROM alerts ORDER BY id DESC"),"audit":core.get_rows("SELECT * FROM audit ORDER BY rowid DESC LIMIT 100"),"weights":core.config(),"key_fingerprint":hashlib.sha256(core.public_key()).hexdigest()}
+    sealed={r["id"] for r in core.get_rows("SELECT id FROM seals")}
+    for scan in ss:scan["sealed"]=scan["id"] in sealed
+    return {"user":user,"complaints":cs,"scans":ss,"domains":core.domains(),"links":core.links(),"alerts":core.alerts(),"audit":core.get_rows("SELECT * FROM audit ORDER BY rowid DESC LIMIT 100"),"weights":core.config(),"key_fingerprint":hashlib.sha256(core.public_key()).hexdigest()}
 @app.post("/api/import")
 def import_complaints(file:UploadFile=File(...),user=Depends(investigator)):
     try:r=core.parse_import(file.filename or "",file.file.read(5_000_001))
-    except Exception as e:raise HTTPException(400,str(e))
+    except (ValueError,UnicodeError) as e:raise HTTPException(400,str(e)[:160])
+    except Exception:raise HTTPException(400,"Malformed complaint file")
     core.audit("Imported",str(r),user["name"]);return r
 class PublicPage(BaseModel):
     domain: str
@@ -92,10 +95,11 @@ def public_page(body: PublicPage, user=Depends(investigator)):
     return result
 
 class ScanRequest(BaseModel):
+    budget:int=Field(default=7,ge=1,le=7)
     domain:str;model:str=Field(default="",max_length=80)
 @app.post("/api/investigate")
 def investigate(body:ScanRequest,user=Depends(investigator)):
-    try:return core.investigate(body.domain,body.model,user["name"])
+    try:return core.investigate(body.domain,body.model,user["name"],body.budget)
     except ValueError as e:raise HTTPException(400,str(e))
 class DomainRequest(BaseModel):
     domain:str
@@ -119,7 +123,28 @@ def review(body:ReviewRequest,user=Depends(identity)):
     core.write("UPDATE domains SET review=? WHERE domain=?",(body.status,body.domain));core.audit("Review decision",body.domain+" "+body.status,user["name"]);return {"ok":True}
 @app.post("/api/alerts/{id}/ack")
 def ack(id:int,user=Depends(identity)):
-    core.write("UPDATE alerts SET ack=1 WHERE id=?",(id,));return {"ok":True}
+    with core.connect() as c:
+        if not c.execute("UPDATE alerts SET ack=1 WHERE id=? AND ack=0",(id,)).rowcount:
+            raise HTTPException(409,"Alert is missing or already reviewed")
+        c.execute("INSERT INTO audit VALUES(?,?,?)",(core.now(),user["name"],f"Reviewed alert {id}"))
+    return {"ok":True}
+
+class LinkReview(BaseModel):
+    a:str=Field(max_length=128)
+    b:str=Field(max_length=128)
+    status:str=Field(pattern="^(Confirmed|Rejected)$")
+
+@app.post("/api/links/review")
+def review_link(body:LinkReview,user=Depends(investigator)):
+    a,b=sorted((body.a,body.b))
+    if not any({l["a"],l["b"]}=={a,b} for l in core.links()):
+        raise HTTPException(404,"Candidate link not found")
+    with core.connect() as c:
+        stamp=core.now()
+        c.execute("INSERT OR REPLACE INTO decisions VALUES(?,?,?,?,?)",(a,b,body.status,user["name"],stamp))
+        c.execute("INSERT INTO audit VALUES(?,?,?)",(stamp,user["name"],"Link "+body.status+" "+core.dump([a,b])))
+    return {"ok":True}
+
 @app.post("/api/weights")
 def weights(body:dict,user=Depends(investigator)):
     if set(body)!=set(core.config()) or any(type(v)!=int or not 0<=v<=100 for v in body.values()):raise HTTPException(400,"Each weight must be an integer from 0 to 100")
@@ -133,7 +158,9 @@ def capture(id:str,name:str,user=Depends(identity)):
 @app.get("/api/bundle/{id}")
 def bundle(id:str,user=Depends(identity)):
     try:b=core.evidence_bundle(id)
-    except ValueError as e:raise HTTPException(404,str(e))
+    except ValueError as e:
+        core.audit("Export refused",id[:12],user["name"])
+        raise HTTPException(409,str(e))
     core.audit("Exported evidence",id,user["name"])
     return Response(b,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="evidence-{id}.zip"'})
 @app.get("/api/public-key")
@@ -143,9 +170,14 @@ def pub(user=Depends(identity)):
 def verify_bundle(bundle:UploadFile=File(...),key:UploadFile=File(...),user=Depends(identity)):
     b=bundle.file.read(15_000_001);k=key.file.read(10001)
     if len(b)>15_000_000 or len(k)>10000:raise HTTPException(400,"Upload too large")
-    ok,errors=verify(b,k);return {"ok":ok,"errors":errors,"key_fingerprint":hashlib.sha256(k).hexdigest()}
+    ok,errors=verify(b,k)
+    if k!=core.public_key():
+        ok=False
+        errors.append("Key differs from this workspace. For another installation use the offline verifier with its original trusted key.")
+    core.audit("Evidence verification",("PASS " if ok else "FAIL ")+hashlib.sha256(b).hexdigest(),user["name"])
+    return {"ok":ok,"errors":errors,"key_fingerprint":hashlib.sha256(k).hexdigest()}
 def safe_cell(v):
-    return "'"+str(v) if str(v).startswith(("=","+","-","@","\t","\r")) else v
+    return "'"+str(v) if str(v).lstrip(" ").startswith(("=","+","-","@","\t","\r")) else v
 @app.get("/api/export/{fmt}")
 def export(fmt:str,user=Depends(identity)):
     rows=[["Complaint ID","Date","Location","Language","Crime Additional Information","Suspect Details","Extracted entities"]]
@@ -159,8 +191,8 @@ def export(fmt:str,user=Depends(identity)):
         for r in rows:ws.append(r)
         ws=wb.create_sheet("Observations");ws.append(["Domain","Time","Status","Risk","Payment risk","Payments","Category","Capture ID","Mode"])
         for s in core.scans():ws.append([safe_cell(v) for v in [s["domain"],s["created"],s["status"],s["risk"],s["payment_risk"],", ".join(p["value"] for p in s["payments"]),s["category"],s["id"],s["mode"]]])
-        ws=wb.create_sheet("Candidate links");ws.append(["A","B","Score","Grade","Explanation"])
-        for l in core.links():ws.append([safe_cell(v) for v in [l["a"],l["b"],l["score"],l["grade"],json.dumps(l["evidence"],ensure_ascii=False)]])
+        ws=wb.create_sheet("Candidate links");ws.append(["A","B","Score","Grade","Review","Explanation"])
+        for l in core.links():ws.append([safe_cell(v) for v in [l["a"],l["b"],l["score"],l["grade"],(l["decision"] or {}).get("status","Pending"),json.dumps(l["evidence"],ensure_ascii=False)]])
         b=io.BytesIO();wb.save(b);data=b.getvalue();media="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     else:raise HTTPException(400,"Choose CSV or XLSX")
     return Response(data,media_type=media,headers={"Content-Disposition":f'attachment; filename="novalsis-report.{fmt}"'})

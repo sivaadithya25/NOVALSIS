@@ -14,3 +14,9 @@
 }
 .login-copy .brand{max-width:clamp(220px,24vw,310px);margin-bottom:clamp(24px,4vw,50px)}
 aside .brand{flex-direction:column;gap:7px;max-width:200px;align-self:center;width:100%}
+
+.trace{font-size:12px;line-height:1.65;margin:10px 0;overflow-wrap:anywhere}
+.trace summary{cursor:pointer;color:var(--teal);font-weight:600}
+.case-refs{display:flex;gap:6px;flex-wrap:wrap;margin-block:10px}
+.case-refs button,.grow,.event,.details,.modal-body{overflow-wrap:anywhere;min-width:0}
+.case-refs button{white-space:normal;max-width:100%;text-align:left}
