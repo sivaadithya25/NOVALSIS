@@ -3,6 +3,14 @@
 @media(max-width:1050px){.shell{grid-template-columns:190px 1fr}aside{padding:22px 10px}.kpis{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.content{padding:22px}.hero{align-items:start}.login-screen{gap:30px;padding:6vw}}
 @media(max-width:700px){.shell{display:block}aside{position:relative;height:auto;padding:12px}.brand{font-size:15px}.nav-label,.sidebar-bottom .status-line{display:none}nav{display:flex;overflow:auto;margin-top:12px}nav button{white-space:nowrap;padding:8px}.sidebar-bottom{position:absolute;right:12px;top:9px}.userbox{padding:0;border:none}.userbox>div:nth-child(2){display:none}header{padding:12px;flex-direction:column;align-items:start}.content{padding:14px}.page-title{align-items:start;flex-direction:column}.page-title h1{font-size:25px}.grid3,.score-grid{grid-template-columns:1fr}.hero{display:block}.hero .primary{margin-top:15px}.login-screen{grid-template-columns:1fr;padding:24px;gap:24px}.login-copy .brand{margin-bottom:25px}.login-feature{display:none}.login-copy h1{font-size:36px}.login-card{padding:20px}.kpi{padding:12px}.kpi .number{font-size:25px}.panel{padding:13px}}
 
-.brand-image{display:block;width:100%;height:auto;background:#fff;border-radius:12px;padding:4px 8px 4px 2px;box-sizing:border-box}
+.wordmark{display:block;position:relative;width:100%}
+.brand-image{display:block;width:100%;height:auto}
+/* Overlay white only on the letters, keeping the original shield and teal A inset. */
+.wordmark::after{
+ content:"";position:absolute;inset:0;background:white;
+ -webkit-mask:url("/assets/novalsis.png") center/contain no-repeat;
+ mask:url("/assets/novalsis.png") center/contain no-repeat;
+ clip-path:polygon(29.5% 0,100% 0,100% 100%,68% 100%,68% 63%,64.35% 46%,61% 63%,61% 100%,29.5% 100%);
+}
 .login-copy .brand{max-width:clamp(220px,24vw,310px);margin-bottom:clamp(24px,4vw,50px)}
 aside .brand{flex-direction:column;gap:7px;max-width:200px;align-self:center;width:100%}
